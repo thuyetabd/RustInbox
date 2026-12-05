@@ -7,9 +7,11 @@ if errorlevel 1 (
   echo Rust/Cargo not found. Install Rust from https://rustup.rs/ and Visual Studio C++ Build Tools.
   goto fail
 )
-cargo test
+cargo check --locked
 if errorlevel 1 goto fail
-cargo build --release
+cargo test --locked
+if errorlevel 1 goto fail
+cargo build --locked --release
 if errorlevel 1 goto fail
 if not exist "dist" mkdir "dist"
 copy /y "target\release\rust-inbox.exe" "dist\RustInbox.exe" >nul

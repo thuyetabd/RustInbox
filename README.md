@@ -1,40 +1,40 @@
-# RustInbox v0.1 — Prototype (phương án C)
+# RustInbox v0.2
 
-Ứng dụng Rust native dành cho nghiên cứu khả năng xây dựng client Business Suite. Không dùng WebView, Graph API chính thức, máy chủ trung gian hay dịch vụ telemetry riêng. **Đây chưa phải ứng dụng nhắn tin thật.**
+Ứng dụng desktop Rust dành cho Windows, dùng eframe/egui và OpenGL. Ứng dụng kết nối trực tiếp đến Meta qua HTTPS. Cookie và Page Access Token được nhập trên máy chạy ứng dụng, giữ trong RAM và không ghi vào cấu hình hay GitHub.
 
-## Có gì trong bản này?
-- Giao diện tiếng Việt, dark mode, egui/eframe.
-- Dán JSON cookie trực tiếp trên máy; kiểm tra domain/path/hạn dùng, từ chối ký tự có thể chèn header; hỗ trợ `name` hoặc `key`, mảng trực tiếp hoặc object `cookies`.
-- Một lần GET HTTPS đến `https://business.facebook.com/latest/inbox/all` do người dùng chủ động bấm. Không theo redirect, không retry, không ghi cookie ra file, không gửi đến dịch vụ trung gian. Kết quả chỉ hiển thị status và dấu hiệu trong HTML. HTTP 200 không chứng minh đăng nhập thành công. Không cố vượt checkpoint, CAPTCHA hoặc hạn chế truy cập.
-- Hộp thư mô phỏng tách riêng, không gửi tin thật.
-- Nhận diện offline gói điều khiển MQTT PINGREQ, PINGRESP, PUBACK. Không kết nối MQTT/Gateway thật.
-- 8 unit tests với dữ liệu giả; chưa chạy tại môi trường tạo ZIP.
+## Dùng hộp thư Messenger
 
-## Build trên Windows
-1. Cài Rust stable tại https://rustup.rs/ và Visual Studio Build Tools với workload Desktop development with C++ (MSVC + Windows SDK). Nếu đã cài, bỏ qua bước này.
-2. Giải nén ZIP, nhấp đúp `build.bat`. Script chạy unit tests rồi build release. Cần mạng để Cargo tải dependency.
-3. Nếu thành công, mở `dist\RustInbox.exe`. Có thể chạy `cargo run` từ thư mục dự án để debug.
+1. Tạo hoặc dùng ứng dụng Meta đã cấu hình Messenger Platform. Lấy **Page Access Token** cho Fanpage mà bạn có quyền thực hiện tác vụ **MESSAGING**. Cần quyền `pages_manage_metadata`, `pages_read_engagement` và `pages_messaging` để đọc hội thoại theo tài liệu Meta. App Review hoặc Advanced Access có thể cần thiết, tùy tài khoản và cách triển khai.
+2. Trong **Hộp thư**, mở **Thêm Fanpage bằng Page Access Token**. Nhập ID Fanpage và token tương ứng. Có thể thêm nhiều Page và chuyển giữa chúng. Thoát ứng dụng hoặc ngắt Page để bỏ token khỏi trạng thái ứng dụng.
+3. Chọn hội thoại để xem tin nhắn theo từng lô. Dùng **Tin cũ hơn** để duyệt lịch sử, hoặc **Tải mới tin nhắn** để trở về lô mới nhất. Ứng dụng gửi trả lời văn bản đến PSID của người tham gia duy nhất ngoài Page. Meta quyết định điều kiện gửi, bao gồm giới hạn cửa sổ nhắn tin. Kiểm tra lịch sử nếu yêu cầu gửi bị ngắt trước khi Meta xác nhận.
+4. Bật đồng bộ để kiểm tra tối đa 25 hội thoại mới nhất của Page đang chọn mỗi 45 giây. Lượt đầu tạo mốc so sánh. Lượt sau có thể cập nhật tin mới của hội thoại đang mở và hiện thông báo Windows khi phát hiện tin đến. Đồng bộ tạm dừng khi duyệt trang hội thoại cũ. Thông báo chỉ hiển thị số hội thoại có thay đổi.
+5. Trên Windows, đóng cửa sổ để ẩn xuống khay nếu biểu tượng đã khởi tạo. Bấm biểu tượng để mở lại, hoặc chọn **Thoát** từ menu khay để dừng ứng dụng.
 
-GitHub Actions: workflow `.github/workflows/windows.yml` chạy test và build trên Windows, upload EXE dạng artifact nếu thành công. Không cần đưa cookie vào repository hay CI.
+API đang dùng là Messenger Graph v25.0. Nội dung hiển thị và gửi giới hạn ở văn bản. Đồng bộ định kỳ có thể bỏ lỡ thay đổi giữa hai lần kiểm tra hoặc ngoài phạm vi 25 hội thoại.
 
-**Tình trạng kiểm thử:** môi trường tạo mã nguồn không có rustc/Cargo và không truy cập crates.io, nên chưa biên dịch, chưa chạy unit tests, chưa tạo EXE, chưa benchmark. Các file được kiểm tra cấu trúc và rà soát mã nguồn thủ công. Không có Cargo.lock vì chưa resolve dependency; Cargo sẽ tạo khi build.
+- [Page Conversations](https://developers.facebook.com/docs/graph-api/reference/page/conversations/)
+- [Conversation Messages](https://developers.facebook.com/docs/graph-api/reference/conversation/)
+- [Send API](https://www.postman.com/meta/messenger-platform-api/request/0mu35la/text-message)
 
-## Cách kiểm tra phiên
-Dán cookie JSON từ phiên bạn có quyền sử dụng. Chỉ thao tác nếu được phép bởi Meta và chủ tài khoản/trang. Mẫu dưới đây là dữ liệu giả, không dùng đăng nhập:
+## Chẩn đoán Business Suite và nghiên cứu giao thức
 
-```json
-[{"name":"c_user","value":"fake-user","domain":".facebook.com","path":"/"},{"name":"xs","value":"fake-session","domain":".facebook.com","path":"/"}]
+- **Chẩn đoán cookie** nhận mảng cookie JSON hoặc object có mảng `cookies`. Ứng dụng kiểm tra phạm vi domain/path và hạn dùng, rồi gửi đúng một yêu cầu đọc tới `business.facebook.com` khi người dùng đồng ý. Chuyển hướng được trả về như kết quả chẩn đoán. HTTP 200 chỉ xác nhận phản hồi HTTP. Cookie phục vụ chẩn đoán, còn luồng hộp thư dùng Page Access Token.
+- **MQTT** là giao thức vận chuyển publish/subscribe. Tab MQTT offline nhận diện một số khung điều khiển theo MQTT 3.1.1. PUBACK xác nhận gói ở tầng vận chuyển. [Đặc tả OASIS MQTT 3.1.1](https://www.oasis-open.org/standard/mqttv3-1-1/)
+- **LightSpeed** là lớp đồng bộ riêng. Mã nguồn `mautrix/meta` minh họa sự tách biệt giữa xử lý socket và diễn giải dữ liệu LightSpeed. `messenger-cli` mô tả phạm vi Messenger tài khoản cá nhân. Cả hai được tham khảo theo giấy phép AGPL-3.0. RustInbox không nhúng, dịch hay liên kết mã nguồn từ các dự án này. [mautrix/meta](https://github.com/mautrix/meta) · [messenger-cli](https://github.com/Beirun/messenger-cli)
+- **Gateway** có phần triển khai stream trong `mautrix/meta`. Chưa có bằng chứng từ nguồn đã rà soát rằng luồng đó cấp đúng quyền Messenger Fanpage của Business Suite Inbox. Kênh sự kiện công khai của Messenger Platform là Page Webhooks, cần ứng dụng đăng ký sự kiện của Page và callback HTTPS để Meta gọi. Phiên bản này dùng polling desktop. [Mã nguồn Gateway tham khảo](https://github.com/mautrix/meta/tree/main/pkg/messagix/dgw) · [Meta Page Webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-pages/)
+
+Dữ liệu nhạy cảm có thể còn bản sao trong clipboard, bộ nhớ ứng dụng hoặc thư viện hệ thống. Khi thử tại máy cá nhân, nhập thông tin xác thực trực tiếp vào ứng dụng.
+
+## Build và kiểm thử
+
+Cài Rust stable và Visual Studio Build Tools với workload **Desktop development with C++** (MSVC và Windows SDK). Chạy `build.bat` để kiểm tra, chạy unit test và tạo `dist\RustInbox.exe`. Workflow [Windows build](https://github.com/thuyetabd/RustInbox/actions) chạy các lệnh dưới đây và tải `RustInbox.exe` dưới dạng artifact `RustInbox-Windows` khi thành công.
+
+```sh
+cargo check --locked --all-targets
+cargo test --locked
+cargo build --locked --release
 ```
 
-Cookie thật là thông tin xác thực. Không gửi cho ChatGPT, không chụp ảnh hiển thị giá trị, không commit vào Git. Chế độ ẩn là mặc định. Việc xóa buffer có giới hạn: hệ điều hành, clipboard, parser và thư viện mạng có thể còn bản sao tạm thời. Không có cam kết xóa sạch RAM. Cookie partitioned bị loại bỏ. Nếu Meta yêu cầu đăng nhập lại, hãy sử dụng quy trình chính thức.
+Unit test kiểm tra parser cookie, khung điều khiển MQTT, chọn người nhận và cursor phân trang. Kết quả build của từng commit có trong GitHub Actions. Luồng dùng tài khoản Meta, gửi/nhận thật, thông báo và thao tác khay trên desktop Windows cần kiểm thử đầu cuối tại máy được phép. Chưa triển khai nhận sự kiện realtime qua Gateway hoặc webhook.
 
-## Nghiên cứu và giới hạn
-Quan sát của phiên Business Suite: edge-chat dùng khung giống MQTT; gateway có hai đường dẫn realtime/streamcontroller; một khung có JSON chứa định danh và xác thực. Không đủ để triển khai handshake độc lập. GraphQL `BizKitContextCardAutoCaptureLeadQuery` và `BizInboxSuggestionBarQuery` không chứng minh API chính đọc/gửi tin. Không lưu lại bất kỳ thông tin phiên nào từ ảnh hoặc file người dùng.
-
-Nguồn tham khảo (không nhúng hay sao chép code):
-- https://github.com/Beirun/messenger-cli — Rust / LightSpeed, chủ yếu tài khoản cá nhân; AGPL-3.0.
-- https://github.com/mautrix/meta — Go bridge Messenger / Instagram, không xác nhận hỗ trợ Business Suite.
-- https://github.com/motovax/motofb — Go MQTT client, không xác nhận hỗ trợ inbox Fanpage.
-- https://github.com/m008v/fbchat-v2 — Python, không xác nhận hỗ trợ inbox Fanpage.
-
-Bản này không kết nối realtime, không tự chạy nền/system tray, không cache lịch sử, không đọc hoặc gửi tin nhắn thật. Để hoàn thành cần backend được kiểm chứng với quyền Fanpage, cơ chế đồng bộ, xác thực và xử lý reconnect. Không giả định API cá nhân hoạt động với Page. API nội bộ có thể thay đổi; việc tự động truy cập khi không được Meta cho phép có thể vi phạm điều khoản và dẫn đến giới hạn tài khoản. Không có số đo RAM/CPU.
+Ứng dụng tái sử dụng HTTP client, yêu cầu các trường cần thiết, giữ một trang hội thoại và một trang lịch sử ở mỗi thời điểm, giới hạn phản hồi Graph ở 2 MiB, và giãn đồng bộ lên ba phút khi có lỗi. Chưa benchmark RAM, CPU và băng thông.

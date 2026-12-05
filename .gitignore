@@ -3,4 +3,5 @@
 .env
 *cookie*.json
 *session*.json
+*token*.json
 *.har

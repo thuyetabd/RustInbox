@@ -1,16 +1,25 @@
 name: Windows build
-on: [workflow_dispatch, push]
+on: [workflow_dispatch, push, pull_request]
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test
-      - run: cargo build --release
+      - run: cargo check --locked --all-targets
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Stage RustInbox.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force
+          Copy-Item target/release/rust-inbox.exe dist/RustInbox.exe
       - uses: actions/upload-artifact@v4
         with:
           name: RustInbox-Windows
-          path: target/release/rust-inbox.exe
+          path: dist/RustInbox.exe
+          if-no-files-found: error
