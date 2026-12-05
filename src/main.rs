@@ -1,6 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod graph;
-mod inbox;
 mod protocol;
 mod session;
 mod tray;
@@ -18,7 +16,6 @@ struct App {
     rx: Option<mpsc::Receiver<session::Report>>,
     report: Option<session::Report>,
     consent: bool,
-    inbox: inbox::Inbox,
     hex: String,
     #[cfg(windows)]
     tray: Option<tray::Tray>,
@@ -28,14 +25,13 @@ struct App {
 impl Default for App {
     fn default() -> Self {
         Self {
-            mode: 1,
+            mode: 0,
             cookie: String::new(),
             show_cookie: false,
             status: "Chưa kiểm tra phiên.".into(),
             rx: None,
             report: None,
             consent: false,
-            inbox: Default::default(),
             #[cfg(windows)]
             tray: None,
             #[cfg(windows)]
@@ -100,11 +96,10 @@ impl App {
             ui.label("Dán mảng cookie của chính tài khoản bạn có quyền sử dụng. Không gửi file cookie cho người khác.");
             ui.checkbox(&mut self.show_cookie,"Hiện nội dung cookie (chỉ tại máy này)");
             ui.add_enabled_ui(self.rx.is_none(),|ui| {
-                let editor = if self.show_cookie {
-                    egui::TextEdit::multiline(&mut self.cookie).desired_rows(7).hint_text("Dán JSON tại đây")
-                } else {
-                    egui::TextEdit::singleline(&mut self.cookie).password(true).hint_text("Dán cookie JSON tại đây (ẩn)")
-                };
+                let editor = egui::TextEdit::multiline(&mut self.cookie)
+                    .password(!self.show_cookie)
+                    .desired_rows(7)
+                    .hint_text("Dán JSON trực tiếp từ tiện ích xuất cookie");
                 clear_secret_undo(ui, editor.desired_width(f32::INFINITY).char_limit(512 * 1024));
                 ui.horizontal(|ui| {
                     ui.label(format!("{} byte đang nhập",self.cookie.len()));
@@ -171,7 +166,6 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
-        self.inbox.tick(ctx);
         #[cfg(windows)]
         if let Some(tray) = &self.tray {
             tray.update(ctx, &mut self.quitting);
@@ -181,8 +175,7 @@ impl eframe::App for App {
                 ui.label(RichText::new("RustInbox").size(23.0).strong().color(ACCENT));
                 ui.separator();
                 ui.selectable_value(&mut self.mode, 0, "Chẩn đoán cookie");
-                ui.selectable_value(&mut self.mode, 1, "Hộp thư");
-                ui.selectable_value(&mut self.mode, 2, "MQTT offline");
+                ui.selectable_value(&mut self.mode, 1, "MQTT offline");
                 #[cfg(windows)]
                 if self.tray.is_none() {
                     ui.small("Khay Windows không khả dụng.");
@@ -192,7 +185,6 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| match self.mode {
                 0 => self.session_ui(ui),
-                1 => self.inbox.ui(ui),
                 _ => self.protocol_ui(ui),
             });
         });

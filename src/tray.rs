@@ -98,13 +98,3 @@ impl Tray {
         }
     }
 }
-
-pub fn notify(_count: usize) {
-    #[cfg(windows)]
-    std::thread::spawn(move || {
-        let _ = notify_rust::Notification::new()
-            .summary("RustInbox")
-            .body(&format!("Có tin nhắn mới trong {} hội thoại.", _count))
-            .show();
-    });
-}

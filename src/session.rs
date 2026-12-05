@@ -30,7 +30,8 @@ pub struct Session { header: Zeroizing<String>, pub count: usize }
 impl Session {
     pub fn parse(raw: &str) -> Result<Self, &'static str> {
         if raw.len() > 512 * 1024 { return Err("JSON quá lớn (tối đa 512 KB)."); }
-        let v: Value = serde_json::from_str(raw).map_err(|_| "JSON không hợp lệ.")?;
+        let v: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+            .map_err(|_| "JSON không hợp lệ. Hãy dán JSON gốc từ tiện ích xuất cookie, không sao chép qua bản Markdown hoặc HTML.")?;
         let items = v.as_array().or_else(|| v.get("cookies").and_then(Value::as_array))
             .ok_or("Cần mảng cookie JSON hoặc object chứa mảng cookies.")?;
         let mut entries: BTreeMap<String, (usize, Zeroizing<String>)> = BTreeMap::new();
@@ -45,7 +46,13 @@ impl Session {
             if c.get("partitionKey").is_some_and(|v| !v.is_null()) || c.get("partitioned").and_then(Value::as_bool) == Some(true) { continue; }
             let expiry = c.get("expirationDate").or_else(|| c.get("expires")).and_then(Value::as_f64);
             if expiry.is_some_and(|e| e > 0.0 && e <= now()) { continue; }
-            if !valid_name(name) || !valid_value(value) { return Err("Cookie có ký tự không hợp lệ."); }
+            if !valid_name(name) || !valid_value(value) {
+                match name {
+                    "c_user" => return Err("Cookie c_user có ký tự không hợp lệ. Hãy xuất lại JSON."),
+                    "xs" => return Err("Cookie xs có ký tự không hợp lệ. Hãy xuất lại JSON."),
+                    _ => continue,
+                }
+            }
             if entries.get(name).is_some_and(|(len, _)| *len >= path.len()) { continue; }
             entries.insert(name.to_owned(), (path.len(), Zeroizing::new(value.to_owned())));
         }
@@ -77,7 +84,7 @@ fn failure(msg: &str) -> Report { Report { status: None, summary: msg.into(), by
 pub fn check(session: Session) -> Report {
     let client = match Client::builder().redirect(Policy::none()).no_proxy()
         .connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(25))
-        .user_agent("RustInbox/0.1 (local session diagnostic)").build() {
+        .user_agent("RustInbox/0.2.1 (local session diagnostic)").build() {
         Ok(c) => c, Err(_) => return failure("Không tạo được HTTP client."),
     };
     let mut h = match HeaderValue::from_str(session.header.as_str()) { Ok(h) => h, Err(_) => return failure("Cookie header không hợp lệ.") };
@@ -122,6 +129,24 @@ mod tests {
     #[test] fn rejects_foreign_domain() { assert!(Session::parse(&GOOD.replace(".facebook.com","evilfacebook.com")).is_err()); }
     #[test] fn rejects_wrong_path() { assert!(!path_matches("/messages")); assert!(path_matches("/latest")); assert!(!path_matches("/late")); }
     #[test] fn rejects_host_only_parent() { assert!(!domain_matches("facebook.com",true)); assert!(domain_matches("business.facebook.com",true)); }
+    #[test]
+    fn skips_optional_cookie_with_json_value() {
+        let mut cookies: Value = serde_json::from_str(GOOD).unwrap();
+        cookies.as_array_mut().unwrap().push(serde_json::json!({
+            "name": "alsfid", "domain": ".facebook.com", "value": r#"{"id":"example"}"#
+        }));
+        let session = Session::parse(&cookies.to_string()).unwrap();
+        assert_eq!(session.count, 2);
+        assert!(!session.header.contains("alsfid"));
+    }
+
+    #[test]
+    fn accepts_multiline_export_with_bom() {
+        let cookies: Value = serde_json::from_str(GOOD).unwrap();
+        let pretty = format!("\u{feff}{}", serde_json::to_string_pretty(&cookies).unwrap());
+        assert_eq!(Session::parse(&pretty).unwrap().count, 2);
+    }
+
     #[test] fn rejects_header_injection() { assert!(Session::parse(&GOOD.replace("fake-session","bad;injected=x")).is_err()); }
     #[test] fn accepts_wrapper() { assert!(Session::parse(&format!("{{\"cookies\":{GOOD}}}")).is_ok()); }
     #[test] fn rejects_expired() { let v=GOOD.replace("\"value\":\"fake-session\"", "\"value\":\"fake-session\",\"expirationDate\":1"); assert!(Session::parse(&v).is_err()); }
