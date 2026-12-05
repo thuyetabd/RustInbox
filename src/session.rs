@@ -96,11 +96,9 @@ pub fn check(session: Session) -> Report {
     drop(session);
     let status = response.status();
     let mut r = Report { status: Some(status.as_u16()), summary: String::new(), bytes: 0, markers: vec![], limited: false };
-    if status.is_redirection() {
-        let location = response.headers().get(LOCATION).and_then(|v| v.to_str().ok()).unwrap_or_default();
-        r.summary = if location.contains("login") || location.contains("checkpoint") {
-            "Meta chuyển hướng đến đăng nhập/kiểm tra bảo mật. Không tiếp tục."
-        } else { "Meta yêu cầu chuyển hướng. Bản thử nghiệm không tự theo chuyển hướng." }.into();
+    if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+        let location = response.headers().get(LOCATION).and_then(|value| value.to_str().ok());
+        r.summary = redirect_summary(response.url(), location).into();
         return r;
     }
     if !status.is_success() { r.summary = "Meta không trả HTTP thành công; không tự thử lại.".into(); return r; }
@@ -121,9 +119,45 @@ pub fn check(session: Session) -> Report {
     r
 }
 
+// Report only a category. Location can contain account identifiers and secrets.
+fn redirect_summary(base: &reqwest::Url, location: Option<&str>) -> &'static str {
+    let Some(target) = location.filter(|value| !value.trim().is_empty())
+        .and_then(|value| base.join(value).ok()) else {
+        return "Meta trả về chuyển hướng nhưng không có đích hợp lệ để chẩn đoán.";
+    };
+    let host = target.host_str().unwrap_or_default();
+    if target.scheme() != "https" || (host != "facebook.com" && !host.ends_with(".facebook.com")) {
+        return "Đích chuyển hướng nằm ngoài HTTPS của Facebook. Phiên chưa được xác minh.";
+    }
+    let first_segment = target.path().trim_start_matches('/').split('/').next().unwrap_or_default();
+    match first_segment {
+        "login" | "login.php" | "recover" => "Meta chuyển tới trang đăng nhập hoặc khôi phục. Hãy mở Business Suite trong trình duyệt để kiểm tra phiên và xuất cookie mới nếu cần.",
+        "checkpoint" | "checkpoint.php" | "two_factor" => "Meta yêu cầu xác minh bảo mật. Hãy hoàn tất bước đó trong trình duyệt rồi xuất cookie mới.",
+        _ if host == HOST => "Meta chuyển sang một trang khác trong Business Suite. HTTP 302 chưa xác nhận phiên hoặc quyền Fanpage. Hãy mở Inbox trong trình duyệt để xem trang đích.",
+        _ => "Meta chuyển sang một trang Facebook khác. Hãy mở Inbox trong trình duyệt để biết Meta yêu cầu bước nào.",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn categorizes_relative_and_absolute_redirects_without_exposing_location() {
+        let base = reqwest::Url::parse(TARGET).unwrap();
+        for (location, expected) in [
+            (Some("/login.php?next=/inbox"), "đăng nhập"),
+            (Some("https://www.facebook.com/checkpoint/?ref=example"), "xác minh bảo mật"),
+            (Some("/latest/inbox/?next=/login.php"), "trang khác trong Business Suite"),
+            (Some("https://www.facebook.com/settings"), "trang Facebook khác"),
+            (Some("https://facebook.com.example.com/login"), "ngoài HTTPS"),
+            (None, "không có đích hợp lệ"),
+        ] {
+            let summary = redirect_summary(&base, location);
+            assert!(summary.contains(expected));
+            assert!(!summary.contains("example"));
+        }
+    }
+
     const GOOD: &str = r#"[{"name":"c_user","value":"fake-user","domain":".facebook.com"},{"key":"xs","value":"fake-session","domain":".facebook.com"}]"#;
     #[test] fn accepts_synthetic_cookie_array() { let s=Session::parse(GOOD).unwrap(); assert_eq!(s.count,2); assert!(s.header.contains("c_user=fake-user")); }
     #[test] fn rejects_foreign_domain() { assert!(Session::parse(&GOOD.replace(".facebook.com","evilfacebook.com")).is_err()); }

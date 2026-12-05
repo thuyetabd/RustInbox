@@ -118,31 +118,30 @@ impl App {
             }
             ui.label(&self.status);
             if let Some(r) = &self.report {
-                ui.label(format!(
-                    "HTTP: {} · Đọc {} byte{}",
-                    r.status
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(|| "—".into()),
-                    r.bytes,
-                    if r.limited {
-                        " (đã giới hạn)"
-                    } else {
-                        ""
+                if let Some(status) = r.status {
+                    ui.label(format!("HTTP {status}"));
+                    if (200..300).contains(&status) {
+                        ui.label(format!(
+                            "Đọc {} byte{}",
+                            r.bytes,
+                            if r.limited {
+                                " (đã giới hạn)"
+                            } else {
+                                ""
+                            }
+                        ));
+                        if !r.markers.is_empty() {
+                            ui.label(format!("Dấu hiệu trong HTML · {}", r.markers.join(", ")));
+                        }
+                        ui.colored_label(
+                            ACCENT,
+                            "Phản hồi HTTP thành công chưa xác nhận quyền nhắn tin Fanpage.",
+                        );
+                    } else if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                        ui.small("Ứng dụng dừng ở phản hồi chuyển hướng đầu tiên.");
                     }
-                ));
-                ui.label(format!(
-                    "Dấu hiệu trong HTML: {}",
-                    if r.markers.is_empty() {
-                        "Không thấy".into()
-                    } else {
-                        r.markers.join(", ")
-                    }
-                ));
+                }
             }
-            ui.colored_label(
-                ACCENT,
-                "HTTP 200 không đồng nghĩa đã đăng nhập hoặc có quyền nhắn tin Fanpage.",
-            );
         });
     }
     fn protocol_ui(&mut self, ui: &mut egui::Ui) {
