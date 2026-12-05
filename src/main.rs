@@ -183,6 +183,10 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.mode, 0, "Chẩn đoán cookie");
                 ui.selectable_value(&mut self.mode, 1, "Hộp thư");
                 ui.selectable_value(&mut self.mode, 2, "MQTT offline");
+                #[cfg(windows)]
+                if self.tray.is_none() {
+                    ui.small("Khay Windows không khả dụng.");
+                }
             });
         });
         egui::CentralPanel::default().show(ctx, |ui| {

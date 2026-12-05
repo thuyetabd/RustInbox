@@ -15,7 +15,7 @@ enum Action {
 
 #[cfg(windows)]
 impl Tray {
-    pub fn new(ctx: &egui::Context) -> tray_icon::Result<Self> {
+    pub fn new(ctx: &egui::Context) -> Result<Self, Box<dyn std::error::Error>> {
         use tray_icon::{
             menu::{Menu, MenuEvent, MenuItem},
             Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
@@ -40,6 +40,7 @@ impl Tray {
         let icon = TrayIconBuilder::new()
             .with_icon(icon)
             .with_tooltip("RustInbox")
+            .with_menu_on_left_click(false)
             .with_menu(Box::new(menu))
             .build()?;
 
